@@ -969,9 +969,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const topbar = document.querySelector(".topbar");
     const topbarHeight = topbar instanceof HTMLElement ? topbar.getBoundingClientRect().height : 0;
-    const offset = Math.ceil(topbarHeight + 18);
+    const offset = Math.ceil(topbarHeight + 24);
     const y = window.scrollY + panel.getBoundingClientRect().top - offset;
-    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
   }
 
   function openAuthPanel() {

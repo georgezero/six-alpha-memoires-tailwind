@@ -1,7 +1,7 @@
 import type { Viewer, FeedPost } from "./lib/app.js";
 import { escapeHtml, formatDate, formatDateTime } from "./lib/html.js";
 
-const ASSET_VERSION = "20260316-tailwind-migration-043";
+const ASSET_VERSION = "20260316-tailwind-migration-044";
 const REACTION_OPTIONS: Array<{ kind: keyof FeedPost["reactionCounts"]; emoji: string }> = [
   { kind: "heart", emoji: "❤️" },
   { kind: "laugh", emoji: "😂" },
