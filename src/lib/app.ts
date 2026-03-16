@@ -40,6 +40,7 @@ export type FeedPost = {
   id: string;
   title: string | null;
   body: string;
+  tags: string[];
   imageUrl: string | null;
   createdAt: Date;
   moderationState: "visible" | "hidden";
@@ -60,6 +61,38 @@ export type FeedPost = {
     authorName: string;
   }>;
 };
+
+function normalizeTags(raw: string | null | undefined) {
+  if (!raw) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const tags = raw
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean)
+    .map((token) => token.replace(/^#+/, ""))
+    .map((token) => token.replace(/[^\w]/g, ""))
+    .filter(Boolean)
+    .map((token) => `#${token.toLowerCase()}`);
+  const deduped: string[] = [];
+  for (const tag of tags) {
+    if (!seen.has(tag)) {
+      seen.add(tag);
+      deduped.push(tag);
+    }
+    if (deduped.length >= 8) {
+      break;
+    }
+  }
+  return deduped;
+}
+
+function extractBodyTags(rawBody: string) {
+  const matches = rawBody.match(/#[A-Za-z0-9_]+/g) ?? [];
+  const joined = matches.join(" ");
+  return normalizeTags(joined);
+}
 
 function isAdminEmail(email: string) {
   return env.adminAllowlist.has(email.toLowerCase());
@@ -143,6 +176,7 @@ export async function listFeed(viewer: Viewer): Promise<FeedPost[]> {
       id: memoryPosts.id,
       title: memoryPosts.title,
       body: memoryPosts.body,
+      tags: memoryPosts.tags,
       imageUrl: memoryPosts.imageUrl,
       createdAt: memoryPosts.createdAt,
       moderationState: memoryPosts.moderationState,
@@ -212,6 +246,10 @@ export async function listFeed(viewer: Viewer): Promise<FeedPost[]> {
     id: post.id,
     title: post.title,
     body: post.body,
+    tags: (() => {
+      const stored = normalizeTags(post.tags);
+      return stored.length > 0 ? stored : extractBodyTags(post.body);
+    })(),
     imageUrl: post.imageUrl,
     createdAt: post.createdAt,
     moderationState: post.moderationState,
@@ -242,6 +280,7 @@ export async function getPostById(viewer: Viewer, postId: string): Promise<FeedP
       id: memoryPosts.id,
       title: memoryPosts.title,
       body: memoryPosts.body,
+      tags: memoryPosts.tags,
       imageUrl: memoryPosts.imageUrl,
       createdAt: memoryPosts.createdAt,
       moderationState: memoryPosts.moderationState,
@@ -292,6 +331,10 @@ export async function getPostById(viewer: Viewer, postId: string): Promise<FeedP
     id: post.id,
     title: post.title,
     body: post.body,
+    tags: (() => {
+      const stored = normalizeTags(post.tags);
+      return stored.length > 0 ? stored : extractBodyTags(post.body);
+    })(),
     imageUrl: post.imageUrl,
     createdAt: post.createdAt,
     moderationState: post.moderationState,
@@ -314,7 +357,7 @@ export async function getPostById(viewer: Viewer, postId: string): Promise<FeedP
   };
 }
 
-export async function createPost(userId: string, body: string, imageUrl?: string, title?: string) {
+export async function createPost(userId: string, body: string, imageUrl?: string, title?: string, tags?: string[]) {
   if (!db) {
     throw new Error("Database is not configured.");
   }
@@ -325,6 +368,7 @@ export async function createPost(userId: string, body: string, imageUrl?: string
       authorId: userId,
       title: title?.trim() ? title.trim() : null,
       body,
+      tags: tags && tags.length > 0 ? normalizeTags(tags.join(" ")).join(" ") : null,
       imageUrl: imageUrl || null,
     })
     .returning();
@@ -335,7 +379,7 @@ export async function createPost(userId: string, body: string, imageUrl?: string
 export async function updatePost(
   actor: { userId: string; role: MemberRole },
   postId: string,
-  fields: { body: string; imageUrl?: string; title?: string },
+  fields: { body: string; imageUrl?: string; title?: string; tags?: string[] },
 ) {
   if (!db) {
     throw new Error("Database is not configured.");
@@ -356,6 +400,7 @@ export async function updatePost(
     .set({
       title: fields.title?.trim() ? fields.title.trim() : null,
       body: fields.body,
+      tags: fields.tags && fields.tags.length > 0 ? normalizeTags(fields.tags.join(" ")).join(" ") : null,
       imageUrl: fields.imageUrl?.trim() ? fields.imageUrl.trim() : null,
       updatedAt: new Date(),
     })

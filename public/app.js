@@ -910,6 +910,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const demoFeedSection = document.getElementById("demo-feed-section");
   const moodStrip = document.querySelector(".mood-strip");
   const heroPanel = document.getElementById("hero-panel");
+  const postDetailSection = document.getElementById("post-detail-section");
+  const demoPostSection = document.getElementById("demo-post-section");
   const homeAccessPanel = document.getElementById("home-access-panel");
   const memberShell = document.getElementById("member-shell");
   const heroMemoiresCount = document.getElementById("hero-memoires-count");
@@ -952,6 +954,8 @@ document.addEventListener("DOMContentLoaded", () => {
     demoPanel?.classList.toggle("hidden-guest-panel", !showDemo);
     feedSection?.classList.toggle("hidden-guest-panel", !showFeed);
     demoFeedSection?.classList.toggle("hidden-guest-panel", !showDemo);
+    postDetailSection?.classList.toggle("hidden-guest-panel", showAuth);
+    demoPostSection?.classList.toggle("hidden-guest-panel", showAuth);
     moodStrip?.classList.toggle("hidden-guest-panel", !(showFeed || showDemo));
     heroPanel?.classList.toggle("hidden-field", showAuth);
     signInOpenButton?.classList.toggle("is-active", showAuth);
@@ -959,11 +963,30 @@ document.addEventListener("DOMContentLoaded", () => {
     syncHeroStats(mode);
   }
 
+  function scrollPanelIntoView(panel) {
+    if (!(panel instanceof HTMLElement)) {
+      return;
+    }
+    const topbar = document.querySelector(".topbar");
+    const topbarHeight = topbar instanceof HTMLElement ? topbar.getBoundingClientRect().height : 0;
+    const offset = Math.ceil(topbarHeight + 18);
+    const y = window.scrollY + panel.getBoundingClientRect().top - offset;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+  }
+
+  function openAuthPanel() {
+    setGuestView("auth");
+    if (authPanel instanceof HTMLElement) {
+      authPanel.classList.remove("hidden-guest-panel");
+      scrollPanelIntoView(authPanel);
+    }
+  }
+
   if (document.body.dataset.authMode === "guest") {
     const isDemoRoute =
-      bodyRoute === "demo" || bodyRoute === "demo_add" || bodyRoute === "demo_edit" || bodyRoute === "demo_delete";
+      bodyRoute === "demo" || bodyRoute === "demo_add" || bodyRoute === "demo_edit" || bodyRoute === "demo_delete" || bodyRoute === "demo_post";
     setGuestView(isDemoRoute ? "demo" : "feed");
-    signInOpenButton?.addEventListener("click", () => setGuestView("auth"));
+    signInOpenButton?.addEventListener("click", () => openAuthPanel());
     signInCloseButton?.addEventListener("click", () => setGuestView(isDemoRoute ? "demo" : "feed"));
     demoModeOpenButton?.addEventListener("click", () => {
       window.location.href = isDemoRoute ? "/" : "/demo";
@@ -978,11 +1001,32 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       event.preventDefault();
-      setGuestView("auth");
+      openAuthPanel();
     });
   } else {
     heroDemoEyebrow?.classList.add("hidden-field");
   }
+
+  document.addEventListener("click", (event) => {
+    const target = eventTargetElement(event);
+    if (!(target instanceof Element)) {
+      return;
+    }
+    const signInTrigger = target.closest("#signin-open");
+    if (!(signInTrigger instanceof HTMLElement)) {
+      return;
+    }
+    if (document.body.dataset.authMode !== "guest") {
+      return;
+    }
+    event.preventDefault();
+    setGuestView("auth");
+    const auth = document.getElementById("auth-panel");
+    if (auth instanceof HTMLElement) {
+      auth.classList.remove("hidden-guest-panel");
+      scrollPanelIntoView(auth);
+    }
+  });
 
   const authForm = document.getElementById("auth-form");
   const signInButton = document.getElementById("auth-mode-signin");

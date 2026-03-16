@@ -38,6 +38,7 @@ export const memoryPosts = pgTable(
       .references(() => userProfiles.userId, { onDelete: "cascade" }),
     title: text("title"),
     body: text("body").notNull(),
+    tags: text("tags"),
     imageUrl: text("image_url"),
     moderationState: moderationStateEnum("moderation_state").notNull().default("visible"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

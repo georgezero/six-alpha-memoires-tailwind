@@ -1,7 +1,7 @@
 import type { Viewer, FeedPost } from "./lib/app.js";
 import { escapeHtml, formatDate, formatDateTime } from "./lib/html.js";
 
-const ASSET_VERSION = "20260316-tailwind-migration-035";
+const ASSET_VERSION = "20260316-tailwind-migration-043";
 const REACTION_OPTIONS: Array<{ kind: keyof FeedPost["reactionCounts"]; emoji: string }> = [
   { kind: "heart", emoji: "❤️" },
   { kind: "laugh", emoji: "😂" },
@@ -59,38 +59,6 @@ function extractHashtags(input: string) {
     }
   }
   return deduped;
-}
-
-function splitTrailingTagLine(input: string) {
-  const normalized = input.replace(/\r\n/g, "\n");
-  const lines = normalized.split("\n");
-  let end = lines.length - 1;
-  while (end >= 0 && lines[end].trim() === "") {
-    end -= 1;
-  }
-  if (end < 0) {
-    return { body: "", trailingTags: [] as string[] };
-  }
-  const candidate = lines[end].trim();
-  const isTagLine = /^(#[A-Za-z0-9_]+(?:\s+#[A-Za-z0-9_]+)*)$/.test(candidate);
-  if (!isTagLine) {
-    return { body: normalized.trim(), trailingTags: [] as string[] };
-  }
-
-  const trailingTags = candidate
-    .split(/\s+/)
-    .map((tag) => tag.toLowerCase())
-    .filter((tag, idx, arr) => arr.indexOf(tag) === idx)
-    .slice(0, 8);
-
-  const kept = lines.slice(0, end);
-  while (kept.length > 0 && kept[kept.length - 1].trim() === "") {
-    kept.pop();
-  }
-  return {
-    body: kept.join("\n"),
-    trailingTags,
-  };
 }
 
 function headerActions(viewer: Viewer) {
@@ -571,9 +539,8 @@ function feedCard(
   const canManage = viewer.role === "admin" || viewerOwns;
   const htmxTarget = options?.htmxTarget ?? "#feed";
   const showPermalink = options?.showPermalink ?? true;
-  const splitBody = splitTrailingTagLine(post.body);
-  const displayBody = splitBody.body;
-  const tags = splitBody.trailingTags.length ? splitBody.trailingTags : extractHashtags(post.body);
+  const displayBody = post.body;
+  const tags = post.tags.length ? post.tags : extractHashtags(post.body);
   const titleMarkup = post.title
     ? showPermalink
       ? `<h3 class="memoire-title"><a class="memoire-title-link" href="/memoires/view/${post.id}">${escapeHtml(post.title)}</a></h3>`
@@ -733,7 +700,7 @@ function feedCard(
 }
 
 function memoireEditPanel(post: FeedPost) {
-  const tags = extractHashtags(post.body).join(" ");
+  const tags = (post.tags.length ? post.tags : extractHashtags(post.body)).join(" ");
   return `
     <section class="panel rounded-3xl border border-white/10 bg-slate-950/55 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:p-5 demo-panel stack" id="memoires-edit-panel">
       <div class="panel-heading demo-panel-heading">
@@ -1096,7 +1063,11 @@ export function page(params: {
                 </section>
               `
               : isPostRoute
-                ? ""
+                ? `
+                  <section class="top-stack stack space-y-4 ${viewer.role === "guest" ? "guest-top-stack" : ""}">
+                    ${viewer.role === "guest" ? authPanel(viewer, { hidden: true }) : ""}
+                  </section>
+                `
               : isDemoRoute
                 ? `
                   <section class="top-stack stack demo-route-top-stack space-y-4">
@@ -1121,7 +1092,11 @@ export function page(params: {
               : isDemoDeleteRoute
                 ? ``
               : isDemoPostRoute
-                ? ``
+                ? `
+                  <section class="top-stack stack demo-route-top-stack space-y-4">
+                    ${authPanel(viewer, { hidden: true })}
+                  </section>
+                `
               : isMemoiresNewRoute
                 ? ``
               : isMemoiresEditRoute || isMemoiresDeleteRoute

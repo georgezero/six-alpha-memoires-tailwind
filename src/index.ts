@@ -79,18 +79,6 @@ function normalizeTags(raw: string) {
   return deduped;
 }
 
-function mergeBodyWithTags(body: string, rawTags: string) {
-  const normalizedBody = body.trim().replace(/\s*(#[A-Za-z0-9_]+\s*)+$/g, "").trim();
-  const tags = normalizeTags(rawTags);
-  if (tags.length === 0) {
-    return normalizedBody;
-  }
-  if (!normalizedBody) {
-    return tags.join(" ");
-  }
-  return `${normalizedBody}\n\n${tags.join(" ")}`;
-}
-
 async function renderHomePage(c: AppContext) {
   const viewer = c.get("viewer");
   const [posts, reports] = await Promise.all([
@@ -330,13 +318,14 @@ app.post("/memoires/:id/edit", async (c) => {
   const viewer = requireMember(c.get("viewer"));
   const postId = c.req.param("id");
   const body = await c.req.parseBody();
-  const mergedBody = mergeBodyWithTags(String(body.body ?? ""), String(body.tags ?? ""));
+  const normalizedTags = normalizeTags(String(body.tags ?? ""));
   await updatePost(
     { userId: viewer.profile.userId, role: viewer.role },
     postId,
     {
       title: String(body.title ?? "").trim(),
-      body: mergedBody,
+      body: String(body.body ?? "").trim(),
+      tags: normalizedTags,
       imageUrl: String(body.imageUrl ?? "").trim(),
     },
   );
@@ -530,12 +519,13 @@ app.post("/api/profile", async (c) => {
 app.post("/api/posts", async (c) => {
   const viewer = requireMember(c.get("viewer"));
   const body = await c.req.parseBody();
-  const mergedBody = mergeBodyWithTags(String(body.body ?? ""), String(body.tags ?? ""));
+  const normalizedTags = normalizeTags(String(body.tags ?? ""));
   await createPost(
     viewer.profile.userId,
-    mergedBody,
+    String(body.body ?? "").trim(),
     String(body.imageUrl ?? "").trim(),
     String(body.title ?? "").trim(),
+    normalizedTags,
   );
   return c.html(await renderFeedForRequest(c, viewer));
 });
