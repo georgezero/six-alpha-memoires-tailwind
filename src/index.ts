@@ -56,6 +56,41 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+function normalizeTags(raw: string) {
+  const seen = new Set<string>();
+  const tokens = raw
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean)
+    .map((token) => token.replace(/^#+/, ""))
+    .map((token) => token.replace(/[^\w]/g, ""))
+    .filter(Boolean)
+    .map((token) => `#${token.toLowerCase()}`);
+  const deduped: string[] = [];
+  for (const token of tokens) {
+    if (!seen.has(token)) {
+      seen.add(token);
+      deduped.push(token);
+    }
+    if (deduped.length >= 8) {
+      break;
+    }
+  }
+  return deduped;
+}
+
+function mergeBodyWithTags(body: string, rawTags: string) {
+  const normalizedBody = body.trim().replace(/\s*(#[A-Za-z0-9_]+\s*)+$/g, "").trim();
+  const tags = normalizeTags(rawTags);
+  if (tags.length === 0) {
+    return normalizedBody;
+  }
+  if (!normalizedBody) {
+    return tags.join(" ");
+  }
+  return `${normalizedBody}\n\n${tags.join(" ")}`;
+}
+
 async function renderHomePage(c: AppContext) {
   const viewer = c.get("viewer");
   const [posts, reports] = await Promise.all([
@@ -295,12 +330,13 @@ app.post("/memoires/:id/edit", async (c) => {
   const viewer = requireMember(c.get("viewer"));
   const postId = c.req.param("id");
   const body = await c.req.parseBody();
+  const mergedBody = mergeBodyWithTags(String(body.body ?? ""), String(body.tags ?? ""));
   await updatePost(
     { userId: viewer.profile.userId, role: viewer.role },
     postId,
     {
       title: String(body.title ?? "").trim(),
-      body: String(body.body ?? "").trim(),
+      body: mergedBody,
       imageUrl: String(body.imageUrl ?? "").trim(),
     },
   );
@@ -494,9 +530,10 @@ app.post("/api/profile", async (c) => {
 app.post("/api/posts", async (c) => {
   const viewer = requireMember(c.get("viewer"));
   const body = await c.req.parseBody();
+  const mergedBody = mergeBodyWithTags(String(body.body ?? ""), String(body.tags ?? ""));
   await createPost(
     viewer.profile.userId,
-    String(body.body ?? "").trim(),
+    mergedBody,
     String(body.imageUrl ?? "").trim(),
     String(body.title ?? "").trim(),
   );

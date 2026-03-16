@@ -1,7 +1,7 @@
 import type { Viewer, FeedPost } from "./lib/app.js";
 import { escapeHtml, formatDate, formatDateTime } from "./lib/html.js";
 
-const ASSET_VERSION = "20260316-tailwind-migration-024";
+const ASSET_VERSION = "20260316-tailwind-migration-035";
 const REACTION_OPTIONS: Array<{ kind: keyof FeedPost["reactionCounts"]; emoji: string }> = [
   { kind: "heart", emoji: "❤️" },
   { kind: "laugh", emoji: "😂" },
@@ -44,6 +44,53 @@ function avatarInitials(viewer: Viewer) {
       ? `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`
       : label.slice(0, 2);
   return escapeHtml(letters.toUpperCase() || "S6");
+}
+
+function extractHashtags(input: string) {
+  const matches = input.match(/#[A-Za-z0-9_]+/g) ?? [];
+  const deduped: string[] = [];
+  for (const tag of matches) {
+    const normalized = tag.toLowerCase();
+    if (!deduped.includes(normalized)) {
+      deduped.push(normalized);
+    }
+    if (deduped.length >= 8) {
+      break;
+    }
+  }
+  return deduped;
+}
+
+function splitTrailingTagLine(input: string) {
+  const normalized = input.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  let end = lines.length - 1;
+  while (end >= 0 && lines[end].trim() === "") {
+    end -= 1;
+  }
+  if (end < 0) {
+    return { body: "", trailingTags: [] as string[] };
+  }
+  const candidate = lines[end].trim();
+  const isTagLine = /^(#[A-Za-z0-9_]+(?:\s+#[A-Za-z0-9_]+)*)$/.test(candidate);
+  if (!isTagLine) {
+    return { body: normalized.trim(), trailingTags: [] as string[] };
+  }
+
+  const trailingTags = candidate
+    .split(/\s+/)
+    .map((tag) => tag.toLowerCase())
+    .filter((tag, idx, arr) => arr.indexOf(tag) === idx)
+    .slice(0, 8);
+
+  const kept = lines.slice(0, end);
+  while (kept.length > 0 && kept[kept.length - 1].trim() === "") {
+    kept.pop();
+  }
+  return {
+    body: kept.join("\n"),
+    trailingTags,
+  };
 }
 
 function headerActions(viewer: Viewer) {
@@ -524,6 +571,9 @@ function feedCard(
   const canManage = viewer.role === "admin" || viewerOwns;
   const htmxTarget = options?.htmxTarget ?? "#feed";
   const showPermalink = options?.showPermalink ?? true;
+  const splitBody = splitTrailingTagLine(post.body);
+  const displayBody = splitBody.body;
+  const tags = splitBody.trailingTags.length ? splitBody.trailingTags : extractHashtags(post.body);
   const titleMarkup = post.title
     ? showPermalink
       ? `<h3 class="memoire-title"><a class="memoire-title-link" href="/memoires/view/${post.id}">${escapeHtml(post.title)}</a></h3>`
@@ -607,18 +657,21 @@ function feedCard(
       </header>
       ${titleMarkup}
       ${post.imageUrl ? `<img class="memory-image max-h-[32rem] w-full rounded-2xl border border-white/10 object-contain" src="${escapeHtml(post.imageUrl)}" alt="Memoire attachment" />` : ""}
-      <p>${escapeHtml(post.body).replaceAll("\n", "<br />")}</p>
+      <p>${escapeHtml(displayBody).replaceAll("\n", "<br />")}</p>
+      ${tags.length ? `<div class="demo-tag-row flex flex-wrap gap-2">${tags.map((tag) => `<span class="demo-tag inline-flex rounded-full border border-amber-200/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-amber-100">${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
       <div class="toolbar flex flex-wrap items-center gap-2">
-        ${
-          canInteract
-            ? `
-              <div class="emoji-row flex flex-wrap items-center gap-2">
-                <div class="emoji-compact flex flex-wrap items-center gap-2" data-real-emoji-compact="${post.id}">
-                  ${selectedVisible}${extraVisible}
-                </div>
-                <button class="emoji-button emoji-picker-toggle ${pickerActiveClass}" type="button" data-real-emoji-open="${post.id}" aria-label="Open emoji picker">
-                  <span>➕</span>
-                </button>
+        <div class="emoji-row flex flex-wrap items-center gap-2">
+          <div class="emoji-compact flex flex-wrap items-center gap-2" data-real-emoji-compact="${post.id}">
+            ${selectedVisible}${extraVisible}
+          </div>
+          ${
+            canInteract
+              ? `<button class="emoji-button emoji-picker-toggle ${pickerActiveClass}" type="button" data-real-emoji-open="${post.id}" aria-label="Open emoji picker"><span>➕</span></button>`
+              : `<button class="emoji-button emoji-picker-toggle ${pickerActiveClass}" type="button" data-guest-auth-open="true" aria-label="Sign in to react"><span>➕</span></button>`
+          }
+          ${
+            canInteract
+              ? `
                 <div class="emoji-picker-all hidden-field mt-2 flex flex-wrap items-center gap-2" data-real-emoji-all="${post.id}">
                   ${REACTION_OPTIONS.map(
                     (option) => `
@@ -634,10 +687,10 @@ function feedCard(
                     <span>➕</span>
                   </button>
                 </div>
-              </div>
-            `
-            : ""
-        }
+              `
+              : ""
+          }
+        </div>
       </div>
       ${
         canInteract || renderedComments
@@ -680,6 +733,7 @@ function feedCard(
 }
 
 function memoireEditPanel(post: FeedPost) {
+  const tags = extractHashtags(post.body).join(" ");
   return `
     <section class="panel rounded-3xl border border-white/10 bg-slate-950/55 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:p-5 demo-panel stack" id="memoires-edit-panel">
       <div class="panel-heading demo-panel-heading">
@@ -695,6 +749,7 @@ function memoireEditPanel(post: FeedPost) {
           </div>
           <label>Title (optional)<input type="text" name="title" maxlength="120" value="${escapeHtml(post.title ?? "")}" /></label>
           <label>Memoire<textarea name="body" rows="4" maxlength="1600" required>${escapeHtml(post.body)}</textarea></label>
+          <label>Tags<input type="text" name="tags" value="${escapeHtml(tags)}" placeholder="#foodfight #principalyu" /></label>
         </section>
         <section class="profile-section rounded-2xl border border-white/10 bg-black/20 p-4">
           <div class="profile-section-heading mb-3 space-y-1">

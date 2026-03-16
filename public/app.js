@@ -799,6 +799,14 @@ function eventTargetElement(event) {
   return null;
 }
 
+function escapeSelectorValue(value) {
+  const raw = String(value ?? "");
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(raw);
+  }
+  return raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
 function historyWindowText(visible, total) {
   const safeVisible = Math.max(0, Number(visible) || 0);
   const safeTotal = Math.max(0, Number(total) || 0);
@@ -959,6 +967,18 @@ document.addEventListener("DOMContentLoaded", () => {
     signInCloseButton?.addEventListener("click", () => setGuestView(isDemoRoute ? "demo" : "feed"));
     demoModeOpenButton?.addEventListener("click", () => {
       window.location.href = isDemoRoute ? "/" : "/demo";
+    });
+    document.addEventListener("click", (event) => {
+      const target = eventTargetElement(event);
+      if (!(target instanceof Element)) {
+        return;
+      }
+      const guestAuthOpen = target.closest("[data-guest-auth-open]");
+      if (!(guestAuthOpen instanceof HTMLElement)) {
+        return;
+      }
+      event.preventDefault();
+      setGuestView("auth");
     });
   } else {
     heroDemoEyebrow?.classList.add("hidden-field");
@@ -1393,38 +1413,53 @@ document.addEventListener("DOMContentLoaded", () => {
     return false;
   }
 
-  function closeAllRealActionMenus(exceptPostId = null) {
+  function menuForRealActionOpener(opener) {
+    const wrap = opener.closest(".demo-card-menu-wrap");
+    if (!(wrap instanceof HTMLElement)) {
+      return null;
+    }
+    const menu = wrap.querySelector(".demo-card-menu");
+    return menu instanceof HTMLElement ? menu : null;
+  }
+
+  function closeAllRealActionMenus(exceptMenu = null) {
     const menus = document.querySelectorAll("[data-real-actions-menu]");
     for (const menu of menus) {
       if (!(menu instanceof HTMLElement)) {
         continue;
       }
-      const postId = menu.getAttribute("data-real-actions-menu");
-      const keepOpen = exceptPostId && postId === exceptPostId;
-      menu.classList.toggle("is-open", Boolean(keepOpen));
+      menu.classList.toggle("is-open", menu === exceptMenu);
     }
   }
 
-  function handleRealCardInteraction(target) {
-    const opener = target.closest("[data-real-actions-open]");
-    if (opener instanceof HTMLElement) {
-      const postId = opener.getAttribute("data-real-actions-open");
-      if (!postId) {
-        return false;
+  function bindRealActionMenuButtons(scope = document) {
+    const buttons = scope.querySelectorAll("[data-real-actions-open]");
+    for (const button of buttons) {
+      if (!(button instanceof HTMLElement) || button.dataset.realActionsBound === "true") {
+        continue;
       }
-      const menu = document.querySelector(`[data-real-actions-menu="${CSS.escape(postId)}"]`);
-      const isOpen = menu instanceof HTMLElement ? menu.classList.contains("is-open") : false;
-      closeAllRealActionMenus(isOpen ? null : postId);
-      return true;
+      const toggleMenu = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const menu = menuForRealActionOpener(button);
+        const isOpen = menu instanceof HTMLElement ? menu.classList.contains("is-open") : false;
+        closeAllRealActionMenus(isOpen ? null : menu);
+      };
+      button.addEventListener("click", toggleMenu);
+      button.addEventListener(
+        "touchstart",
+        (event) => {
+          toggleMenu(event);
+          lastTouchHandledAt = Date.now();
+        },
+        { passive: false },
+      );
+      button.dataset.realActionsBound = "true";
     }
-
-    if (!target.closest("[data-real-actions-menu]")) {
-      closeAllRealActionMenus(null);
-    }
-    return false;
   }
 
   let lastTouchHandledAt = 0;
+  bindRealActionMenuButtons();
 
   document.addEventListener("touchend", (event) => {
     const target = eventTargetElement(event);
@@ -1432,8 +1467,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     const handledDemo = handleDemoInteraction(target);
-    const handledReal = handleRealCardInteraction(target);
-    if (handledDemo || handledReal) {
+    if (handledDemo) {
       lastTouchHandledAt = Date.now();
       event.preventDefault();
     }
@@ -1447,10 +1481,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!(target instanceof Element)) {
       return;
     }
-    const handledDemo = handleDemoInteraction(target);
-    if (!handledDemo) {
-      handleRealCardInteraction(target);
-    }
+    handleDemoInteraction(target);
   });
 
     document.addEventListener("submit", (event) => {
@@ -1503,6 +1534,70 @@ document.addEventListener("DOMContentLoaded", () => {
         : "feed",
     );
   }
+
+  function menuForRealActionOpenerGlobal(opener) {
+    const wrap = opener.closest(".demo-card-menu-wrap");
+    if (!(wrap instanceof HTMLElement)) {
+      return null;
+    }
+    const menu = wrap.querySelector(".demo-card-menu");
+    return menu instanceof HTMLElement ? menu : null;
+  }
+
+  function closeAllRealActionMenusGlobal(exceptMenu = null) {
+    const menus = document.querySelectorAll("[data-real-actions-menu]");
+    for (const menu of menus) {
+      if (menu instanceof HTMLElement) {
+        menu.classList.toggle("is-open", menu === exceptMenu);
+      }
+    }
+  }
+
+  let lastRealMenuTouchAt = 0;
+
+  document.addEventListener(
+    "touchend",
+    (event) => {
+      const target = eventTargetElement(event);
+      if (!(target instanceof Element)) {
+        return;
+      }
+      const opener = target.closest("[data-real-actions-open]");
+      if (opener instanceof HTMLElement) {
+        const menu = menuForRealActionOpenerGlobal(opener);
+        const isOpen = menu instanceof HTMLElement ? menu.classList.contains("is-open") : false;
+        closeAllRealActionMenusGlobal(isOpen ? null : menu);
+        lastRealMenuTouchAt = Date.now();
+        event.preventDefault();
+        return;
+      }
+      if (!target.closest("[data-real-actions-menu]")) {
+        closeAllRealActionMenusGlobal(null);
+      }
+    },
+    { passive: false },
+  );
+
+  document.addEventListener("click", (event) => {
+    if (Date.now() - lastRealMenuTouchAt < 700) {
+      return;
+    }
+    const target = eventTargetElement(event);
+    if (!(target instanceof Element)) {
+      return;
+    }
+    const opener = target.closest("[data-real-actions-open]");
+    if (opener instanceof HTMLElement) {
+      event.preventDefault();
+      const menu = menuForRealActionOpenerGlobal(opener);
+      const isOpen = menu instanceof HTMLElement ? menu.classList.contains("is-open") : false;
+      closeAllRealActionMenusGlobal(isOpen ? null : menu);
+      return;
+    }
+    if (!target.closest("[data-real-actions-menu]")) {
+      closeAllRealActionMenusGlobal(null);
+    }
+  });
 
   if (composerForm instanceof HTMLFormElement) {
     const composerImageField = composerForm.elements.namedItem("imageUrl");
@@ -1638,6 +1733,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.body.addEventListener("htmx:afterSwap", () => {
     initProfilePreviewBindings();
+    bindRealActionMenuButtons();
+  });
+
+  document.addEventListener("click", (event) => {
+    const target = eventTargetElement(event);
+    if (!(target instanceof Element)) {
+      return;
+    }
+    if (!target.closest("[data-real-actions-open]") && !target.closest("[data-real-actions-menu]")) {
+      closeAllRealActionMenus(null);
+    }
   });
 
   function closeAllRealEmojiPickers(exceptPostId = null) {
@@ -1647,8 +1753,8 @@ document.addEventListener("DOMContentLoaded", () => {
         continue;
       }
       const postId = row.getAttribute("data-real-emoji-all");
-      const compact = document.querySelector(`[data-real-emoji-compact="${CSS.escape(postId || "")}"]`);
-      const openButton = document.querySelector(`[data-real-emoji-open="${CSS.escape(postId || "")}"]`);
+      const compact = document.querySelector(`[data-real-emoji-compact="${escapeSelectorValue(postId || "")}"]`);
+      const openButton = document.querySelector(`[data-real-emoji-open="${escapeSelectorValue(postId || "")}"]`);
       const shouldStayOpen = exceptPostId && postId === exceptPostId;
       row.classList.toggle("hidden-field", !shouldStayOpen);
       if (compact instanceof HTMLElement) {
@@ -1731,11 +1837,11 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const form = document.querySelector(`[data-real-comment-form="${CSS.escape(postId)}"]`);
+    const form = document.querySelector(`[data-real-comment-form="${escapeSelectorValue(postId)}"]`);
     if (!(form instanceof HTMLElement)) {
       return;
     }
-    const actionButton = document.querySelector(`[data-real-comment-open="${CSS.escape(postId)}"]`);
+    const actionButton = document.querySelector(`[data-real-comment-open="${escapeSelectorValue(postId)}"]`);
 
     const hidden = form.classList.contains("hidden-field");
     form.classList.toggle("hidden-field", !hidden);
@@ -1770,8 +1876,8 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const form = document.querySelector(`[data-real-comment-form="${CSS.escape(postId)}"]`);
-    const actionButton = document.querySelector(`[data-real-comment-open="${CSS.escape(postId)}"]`);
+    const form = document.querySelector(`[data-real-comment-form="${escapeSelectorValue(postId)}"]`);
+    const actionButton = document.querySelector(`[data-real-comment-open="${escapeSelectorValue(postId)}"]`);
     if (form instanceof HTMLElement) {
       form.classList.add("hidden-field");
     }

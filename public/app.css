@@ -664,6 +664,16 @@ body[data-route="demo"] .content-stage {
   line-height: 1.45;
 }
 
+#composer-panel input,
+#composer-panel textarea,
+#memoires-edit-panel input,
+#memoires-edit-panel textarea {
+  padding: 12px 14px !important;
+  min-height: 48px !important;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
 #demo-panel textarea[name="body"] {
   min-height: 120px;
 }
@@ -1110,6 +1120,7 @@ body[data-route="demo_post"] .memory-image {
   font-size: 11px;
   color: #94a3b8;
   letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .memoire-link {
